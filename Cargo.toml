@@ -1,0 +1,25 @@
+[package]
+name = "hdssh"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+authors = ["Mikal Villa <spam@mux.rs>"]
+description = "Hierarchical deterministic OpenSSH key derivation"
+repository = "https://github.com/mikalv/hdssh"
+
+[dependencies]
+hmac = "0.12"
+sha2 = "0.10"
+ed25519-dalek = { version = "2", features = ["std"] }
+base64 = "0.22"
+thiserror = "1"
+once_cell = "1"
+regex = "1"
+rand = { version = "0.8", features = ["std"] }
+bip39 = "1.1"
+getrandom = "0.2"
+clap = { version = "4.5", features = ["derive"] }
+anyhow = "1"
+hex = "0.4"
+
+[dev-dependencies]
