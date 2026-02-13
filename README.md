@@ -1,33 +1,103 @@
-# hdssh (Rust)
+# hdpki
 
-This crate provides hierarchical deterministic SSH key derivation utilities and a
-companion CLI for working with master seeds.
+Hierarchical deterministic key derivation for OpenSSH and X.509. Derives
+ed25519 keys from a master seed using HMAC-SHA512 chain codes (BIP-32 style),
+producing both OpenSSH keys and X.509 certificates from the same deterministic
+key tree.
+
+## Features
+
+- **BIP-32-style HD derivation** with HMAC-SHA512 chain codes for ed25519
+- **BIP-39 mnemonic** generation and recovery
+- **OpenSSH key output** (private key + authorized_keys format)
+- **X.509 certificate generation** (self-signed or CA-signed)
+- **Canonical path validation**: `m/ssh/<principal>/<domain>/<host>/<bucket>`
 
 ## CLI usage
 
-The `hdssh` binary ships with this crate and supports generating new master
-seeds as well as deriving OpenSSH-formatted key material.
+The `hdpki` binary supports generating master seeds, deriving SSH keys, and
+creating X.509 certificates.
 
 ```shell
 # Generate a new master seed and write it to master.seed (base64 encoded)
-cargo run --bin hdssh -- master --output master.seed
+hdpki master --output master.seed
 
 # Create a BIP-39 mnemonic and print it alongside the seed
-cargo run --bin hdssh -- master --bip39
+hdpki master --bip39
 
-# Derive a key for a canonical HD path, writing private and public material
-cargo run --bin hdssh -- derive \
+# Derive an SSH key for a canonical HD path
+hdpki derive \
   -m master.seed \
-  -p m/ssh/user:alice/example.com/bastion/1700000000 \
+  -p m/ssh/user:alice/example.com/bastion.example.com/1700000000 \
   -o id_ed25519 \
   -A id_ed25519.pub
+
+# Generate a self-signed X.509 certificate
+hdpki cert \
+  -m master.seed \
+  -p m/ssh/user:alice/example.com/bastion.example.com/1700000000 \
+  --cn "alice@example.com" \
+  --san-dns bastion.example.com \
+  -o cert.pem \
+  -k key.pem
+
+# Generate a CA certificate
+hdpki cert \
+  -m master.seed \
+  -p m/ssh/user:ca/example.com/ca.example.com/1 \
+  --cn "Example CA" --org "Example Corp" \
+  --ca --days 3650 \
+  -o ca.pem -k ca-key.pem
+
+# Sign a leaf certificate with the CA
+hdpki cert \
+  -m master.seed \
+  -p m/ssh/user:web/example.com/web.example.com/1 \
+  --cn "web.example.com" \
+  --san-dns web.example.com \
+  --issuer-path m/ssh/user:ca/example.com/ca.example.com/1 \
+  --issuer-cert ca.pem \
+  --days 90 \
+  -o leaf.pem -k leaf-key.pem
 ```
 
-By default the CLI uses the canonical path as the comment appended to both the
-private key and authorized key output. Supply `--comment` (or `-c`) to override this
-behaviour. The master seed loader accepts either base64 or hexadecimal-encoded
-seed files, ignoring blank lines and lines that start with `#`.
+## Library usage
 
-To bypass strict path validation (for example when experimenting with alternative
-path layouts), add `--raw-path` (or `-r`). The command will emit a warning and
-derive keys using the literal path string.
+```rust
+use hdpki::{master, X509Params};
+
+let seed = b"my-secret-master-seed-material";
+let root = master(seed).unwrap();
+
+// Derive a node and get SSH material
+let node = root.derive("m/ssh/user:alice/example.com/bastion.example.com/1").unwrap();
+let material = node.ed25519().unwrap();
+
+// Generate a self-signed X.509 certificate
+let params = X509Params {
+    common_name: "alice@example.com".to_string(),
+    san_dns_names: vec!["bastion.example.com".to_string()],
+    ..Default::default()
+};
+let cert = node.x509_self_signed(&params).unwrap();
+println!("{}", cert.cert_pem);
+```
+
+## Path format
+
+The canonical derivation path follows this structure:
+
+```
+m/ssh/<principal>/<domain>/<host>/<bucket>
+```
+
+- **principal**: `user:<name>` or `host:<name>`
+- **domain**: Fully qualified domain (e.g., `example.com`)
+- **host**: Must be within the domain (e.g., `bastion.example.com`)
+- **bucket**: Numeric value for key rotation (e.g., epoch timestamp)
+
+Use `--raw-path` (or `-r`) to bypass strict validation.
+
+## License
+
+Apache-2.0

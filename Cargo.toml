@@ -1,11 +1,18 @@
 [package]
-name = "hdssh"
-version = "0.1.0"
+name = "hdpki"
+version = "0.3.0"
 edition = "2021"
 license = "Apache-2.0"
 authors = ["Mikal Villa <spam@mux.rs>"]
-description = "Hierarchical deterministic OpenSSH key derivation"
-repository = "https://github.com/mikalv/hdssh"
+description = "Hierarchical deterministic key derivation for OpenSSH and X.509"
+repository = "https://github.com/mikalv/hdpki"
+keywords = ["ssh", "x509", "bip32", "key-derivation", "ed25519"]
+categories = ["cryptography", "command-line-utilities"]
+readme = "README.md"
+
+[[bin]]
+name = "hdpki"
+path = "src/bin/hdpki.rs"
 
 [dependencies]
 hmac = "0.12"
@@ -21,5 +28,8 @@ getrandom = "0.2"
 clap = { version = "4.5", features = ["derive"] }
 anyhow = "1"
 hex = "0.4"
+rcgen = { version = "0.13", default-features = false, features = ["ring", "pem", "x509-parser"] }
+time = "0.3"
 
 [dev-dependencies]
+x509-parser = "0.16"

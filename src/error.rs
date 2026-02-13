@@ -2,16 +2,18 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum Error {
-    #[error("hdssh: master seed must be at least 128 bits")]
+    #[error("hdpki: master seed must be at least 128 bits")]
     MasterSeedTooShort,
-    #[error("hdssh: node missing path metadata")]
+    #[error("hdpki: node missing path metadata")]
     MissingPathMetadata,
-    #[error("hdssh: path {target:?} not derived from {prefix:?}")]
+    #[error("hdpki: path {target:?} not derived from {prefix:?}")]
     InvalidDerivation { target: String, prefix: String },
     #[error(transparent)]
     Path(#[from] PathError),
-    #[error("hdssh: ed25519 error: {0}")]
+    #[error("hdpki: ed25519 error: {0}")]
     Ed25519(#[from] ed25519_dalek::SignatureError),
+    #[error("hdpki: x509 error: {0}")]
+    X509(String),
 }
 
 #[derive(Debug, Error, Clone)]
@@ -34,7 +36,7 @@ impl PathError {
 
 #[derive(Debug, Error)]
 pub enum SeedError {
-    #[error("hdssh: entropy source failure: {0}")]
+    #[error("hdpki: entropy source failure: {0}")]
     Entropy(#[from] getrandom::Error),
     #[error("bip39: {0}")]
     Bip39(#[from] bip39::Error),

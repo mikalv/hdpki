@@ -78,7 +78,7 @@ impl Node {
         let trimmed = path_str.trim();
         if trimmed.is_empty() {
             return Err(Error::Path(PathError::new(
-                "hdssh: empty derivation path (raw mode)",
+                "hdpki: empty derivation path (raw mode)",
             )));
         }
 
@@ -86,7 +86,7 @@ impl Node {
         for (index, part) in trimmed.split('/').enumerate() {
             if part.is_empty() {
                 return Err(Error::Path(PathError::new(format!(
-                    "hdssh: empty path segment at position {index} in {path_str:?} (raw mode)"
+                    "hdpki: empty path segment at position {index} in {path_str:?} (raw mode)"
                 ))));
             }
             parts.push(part.to_string());
@@ -201,7 +201,7 @@ mod tests {
 
     #[test]
     fn master_node_deterministic() {
-        let seed = b"test-seed-for-hdssh";
+        let seed = b"test-seed-for-hdpki";
         let node = Node::master(seed).unwrap();
         let material = node.ed25519().unwrap();
         assert_eq!(material.private_key.len(), 64);

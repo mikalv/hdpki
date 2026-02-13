@@ -27,35 +27,35 @@ fn path_error(message: impl Into<String>) -> PathError {
 pub fn parse_path(input: &str) -> Result<Path, PathError> {
     let trimmed = input.trim();
     if trimmed.is_empty() {
-        return Err(path_error("hdssh: empty derivation path"));
+        return Err(path_error("hdpki: empty derivation path"));
     }
 
     let parts: Vec<&str> = trimmed.split('/').collect();
     if parts.len() < 4 {
         return Err(path_error(format!(
-            "hdssh: path {input:?} too short; expected at least m/ssh/<principal>/<domain>/<host>"
+            "hdpki: path {input:?} too short; expected at least m/ssh/<principal>/<domain>/<host>"
         )));
     }
     if parts.iter().any(|part| part.is_empty()) {
         return Err(path_error(format!(
-            "hdssh: empty path segment in {input:?}"
+            "hdpki: empty path segment in {input:?}"
         )));
     }
     if parts[0] != "m" {
         return Err(path_error(format!(
-            "hdssh: path must start with m: {input:?}"
+            "hdpki: path must start with m: {input:?}"
         )));
     }
     if parts[1].to_ascii_lowercase() != "ssh" {
         return Err(path_error(format!(
-            "hdssh: path must contain ssh scheme: {input:?}"
+            "hdpki: path must contain ssh scheme: {input:?}"
         )));
     }
 
     let principal = parts[2].to_ascii_lowercase();
     if !PRINCIPAL_RE.is_match(&principal) {
         return Err(path_error(format!(
-            "hdssh: invalid principal {0:?}; use lowercase letters, numbers, and :_-.",
+            "hdpki: invalid principal {0:?}; use lowercase letters, numbers, and :_-.",
             parts[2]
         )));
     }
@@ -65,42 +65,42 @@ pub fn parse_path(input: &str) -> Result<Path, PathError> {
 
     if parts.len() < 5 {
         return Err(path_error(format!(
-            "hdssh: missing host segment in {input:?}"
+            "hdpki: missing host segment in {input:?}"
         )));
     }
 
     let mut host = parts[4].to_ascii_lowercase();
     if host.is_empty() {
-        return Err(path_error("hdssh: empty host segment"));
+        return Err(path_error("hdpki: empty host segment"));
     }
     if host.contains('.') {
         if !host.ends_with(&domain) {
             return Err(path_error(format!(
-                "hdssh: host {host:?} must be within domain {domain:?}"
+                "hdpki: host {host:?} must be within domain {domain:?}"
             )));
         }
     } else {
         host = format!("{host}.{domain}");
     }
     validate_domain(&host)
-        .map_err(|err| path_error(format!("hdssh: invalid host fqdn {host:?}: {err}")))?;
+        .map_err(|err| path_error(format!("hdpki: invalid host fqdn {host:?}: {err}")))?;
 
     let bucket = if parts.len() > 5 {
         if parts.len() > 6 {
             return Err(path_error(format!(
-                "hdssh: unexpected additional path segments in {input:?}"
+                "hdpki: unexpected additional path segments in {input:?}"
             )));
         }
         let raw_bucket = parts[5];
         let cleaned = raw_bucket.strip_prefix('+').unwrap_or(raw_bucket);
         if cleaned.is_empty() {
             return Err(path_error(format!(
-                "hdssh: invalid bucket segment {raw_bucket:?}"
+                "hdpki: invalid bucket segment {raw_bucket:?}"
             )));
         }
         cleaned
             .parse::<u64>()
-            .map_err(|err| path_error(format!("hdssh: invalid bucket {raw_bucket:?}: {err}")))?;
+            .map_err(|err| path_error(format!("hdpki: invalid bucket {raw_bucket:?}: {err}")))?;
         Some(cleaned.to_string())
     } else {
         None
@@ -170,12 +170,12 @@ fn validate_domain(domain: &str) -> Result<(), PathError> {
     let labels: Vec<&str> = domain.split('.').collect();
     if labels.len() < 2 {
         return Err(path_error(format!(
-            "hdssh: {domain:?} must be a fully qualified domain"
+            "hdpki: {domain:?} must be a fully qualified domain"
         )));
     }
     for label in labels {
         if !LABEL_RE.is_match(label) {
-            return Err(path_error(format!("hdssh: invalid dns label {label:?}")));
+            return Err(path_error(format!("hdpki: invalid dns label {label:?}")));
         }
     }
     Ok(())

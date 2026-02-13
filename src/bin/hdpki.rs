@@ -10,15 +10,15 @@ use clap::{
     Args, Parser, Subcommand, ValueHint,
 };
 
-use hdssh::{
+use hdpki::{
     encode_private_key, format_authorized_key, init_seed, last_mnemonic, master,
-    Error as HdsshError,
+    Error as HdpkiError, X509Params,
 };
 
 #[derive(Parser)]
 #[command(
-    name = "hdssh",
-    about = "Hierarchical deterministic SSH key utilities",
+    name = "hdpki",
+    about = "Hierarchical deterministic key derivation for SSH and X.509",
     version,
     styles = cli_styles()
 )]
@@ -33,6 +33,8 @@ enum Command {
     Master(MasterArgs),
     /// Derive an OpenSSH key from a stored master seed
     Derive(DeriveArgs),
+    /// Generate an X.509 certificate from a derived key
+    Cert(CertArgs),
 }
 
 #[derive(Args)]
@@ -84,11 +86,61 @@ struct DeriveArgs {
     raw_path: bool,
 }
 
+#[derive(Args)]
+struct CertArgs {
+    /// Path to the stored master seed
+    #[arg(short = 'm', long, value_name = "FILE", value_hint = ValueHint::FilePath)]
+    master: PathBuf,
+    /// Derivation path (m/ssh/...)
+    #[arg(short = 'p', long)]
+    path: String,
+    /// Common Name (CN) for the certificate subject
+    #[arg(long)]
+    cn: String,
+    /// Organization (O) for the certificate subject
+    #[arg(long)]
+    org: Option<String>,
+    /// Country (C) for the certificate subject (two-letter ISO code)
+    #[arg(long)]
+    country: Option<String>,
+    /// Certificate validity in days (default: 365)
+    #[arg(long, default_value = "365")]
+    days: u32,
+    /// Generate a CA certificate
+    #[arg(long)]
+    ca: bool,
+    /// DNS Subject Alternative Names (can be repeated)
+    #[arg(long = "san-dns", value_name = "DOMAIN")]
+    san_dns: Vec<String>,
+    /// Email Subject Alternative Names (can be repeated)
+    #[arg(long = "san-email", value_name = "EMAIL")]
+    san_email: Vec<String>,
+    /// Output file for the PEM certificate
+    #[arg(short = 'o', long, value_name = "FILE", value_hint = ValueHint::FilePath)]
+    output: Option<PathBuf>,
+    /// Output file for the PEM private key
+    #[arg(short = 'k', long = "key-output", value_name = "FILE", value_hint = ValueHint::FilePath)]
+    key_output: Option<PathBuf>,
+    /// Sign with a CA node (derivation path for the issuer)
+    #[arg(long = "issuer-path")]
+    issuer_path: Option<String>,
+    /// PEM file of the issuer CA certificate (required with --issuer-path)
+    #[arg(long = "issuer-cert", value_name = "FILE", value_hint = ValueHint::FilePath)]
+    issuer_cert: Option<PathBuf>,
+    /// Overwrite existing files
+    #[arg(short = 'f', long)]
+    force: bool,
+    /// Skip strict path validation
+    #[arg(short = 'r', long)]
+    raw_path: bool,
+}
+
 fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
         Command::Master(args) => handle_master(args),
         Command::Derive(args) => handle_derive(args),
+        Command::Cert(args) => handle_cert(args),
     }
 }
 
@@ -117,19 +169,8 @@ fn handle_master(args: MasterArgs) -> Result<()> {
 
 fn handle_derive(args: DeriveArgs) -> Result<()> {
     let seed = read_seed(&args.master)?;
-    let master = master(&seed)?;
-    let node = match master.derive(&args.path) {
-        Ok(node) => node,
-        Err(HdsshError::Path(err)) if args.raw_path => {
-            eprintln!("warning: {err}");
-            eprintln!(
-                "warning: deriving using raw path {}; result may not follow hdssh conventions",
-                args.path
-            );
-            master.derive_raw(&args.path)?
-        }
-        Err(err) => return Err(err.into()),
-    };
+    let root = master(&seed)?;
+    let node = derive_node(&root, &args.path, args.raw_path)?;
     let material = node.ed25519()?;
     let comment = args.comment.unwrap_or_else(|| node.path().to_string());
     let private_key = encode_private_key(&material, &comment);
@@ -162,6 +203,76 @@ fn handle_derive(args: DeriveArgs) -> Result<()> {
     }
 
     Ok(())
+}
+
+fn handle_cert(args: CertArgs) -> Result<()> {
+    let seed = read_seed(&args.master)?;
+    let root = master(&seed)?;
+    let node = derive_node(&root, &args.path, args.raw_path)?;
+
+    let params = X509Params {
+        common_name: args.cn,
+        organization: args.org,
+        country: args.country,
+        validity_days: args.days,
+        is_ca: args.ca,
+        san_dns_names: args.san_dns,
+        san_emails: args.san_email,
+    };
+
+    let cert = match (&args.issuer_path, &args.issuer_cert) {
+        (Some(issuer_path), Some(issuer_cert_path)) => {
+            let issuer_node = derive_node(&root, issuer_path, args.raw_path)?;
+            let issuer_pem = fs::read_to_string(issuer_cert_path)
+                .with_context(|| format!("reading issuer cert {issuer_cert_path:?}"))?;
+            node.x509_signed_by(&issuer_node, &issuer_pem, &params)?
+        }
+        (Some(_), None) => bail!("--issuer-cert is required when using --issuer-path"),
+        (None, Some(_)) => bail!("--issuer-path is required when using --issuer-cert"),
+        (None, None) => node.x509_self_signed(&params)?,
+    };
+
+    match &args.output {
+        Some(path) => {
+            write_secure_file(path, &cert.cert_pem, args.force, 0o644)?;
+            eprintln!("wrote certificate to {}", path.display());
+        }
+        None => {
+            print!("{}", cert.cert_pem);
+        }
+    }
+
+    match &args.key_output {
+        Some(path) => {
+            write_secure_file(path, &cert.key_pem, args.force, 0o600)?;
+            eprintln!("wrote private key to {}", path.display());
+        }
+        None if args.output.is_some() => {
+            // Only print key to stdout if cert was written to a file
+            print!("{}", cert.key_pem);
+        }
+        None => {}
+    }
+
+    Ok(())
+}
+
+fn derive_node(
+    root: &hdpki::Node,
+    path: &str,
+    raw_path: bool,
+) -> Result<hdpki::Node> {
+    match root.derive(path) {
+        Ok(node) => Ok(node),
+        Err(HdpkiError::Path(err)) if raw_path => {
+            eprintln!("warning: {err}");
+            eprintln!(
+                "warning: deriving using raw path {path}; result may not follow hdpki conventions",
+            );
+            Ok(root.derive_raw(path)?)
+        }
+        Err(err) => Err(err.into()),
+    }
 }
 
 fn read_seed(path: &Path) -> Result<Vec<u8>> {
